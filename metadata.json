@@ -1,0 +1,6 @@
+{
+  "name": "Tax Saving Assistant",
+  "description": "AI-powered Indian income tax planning and optimisation system for FY 2025–26. Compare Old and New Tax Regimes, track eligible deductions, evaluate personalised AI recommendations, and export tax computation reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

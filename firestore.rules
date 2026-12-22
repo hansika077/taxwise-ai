@@ -1,0 +1,260 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidAgeCategory(val) {
+      return val is string && val in ['below_60', 'senior_60_79', 'super_senior_80_plus'];
+    }
+
+    function isValidCityType(val) {
+      return val is string && val in ['metro', 'non_metro'];
+    }
+
+    function isValidEmploymentType(val) {
+      return val is string && val in ['salaried', 'self_employed', 'freelancer'];
+    }
+
+    function isValidRegime(val) {
+      return val is string && val in ['new', 'old'];
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isValidAgeCategory(data.defaultAgeCategory)
+        && isValidCityType(data.defaultCityType)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: TaxPlan input payload
+    function isValidTaxInput(input) {
+      return input is map
+        && input.keys().hasAll([
+          'profileName',
+          'financialYear',
+          'ageCategory',
+          'employmentType',
+          'cityType',
+          'income',
+          'deductions'
+        ])
+        && input.keys().hasOnly([
+          'profileName',
+          'financialYear',
+          'ageCategory',
+          'employmentType',
+          'cityType',
+          'income',
+          'deductions'
+        ])
+        && input.profileName is string && input.profileName.size() >= 1 && input.profileName.size() <= 120
+        && input.financialYear is string && input.financialYear.size() >= 4 && input.financialYear.size() <= 20
+        && isValidAgeCategory(input.ageCategory)
+        && isValidEmploymentType(input.employmentType)
+        && isValidCityType(input.cityType)
+        && input.income is map && input.income.size() <= 15
+        && input.deductions is map && input.deductions.size() <= 15;
+    }
+
+    // Validation Blueprint: TaxPlan
+    function isValidTaxPlan(data) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 120
+        && data.financialYear is string && data.financialYear.size() >= 4 && data.financialYear.size() <= 20
+        && isValidRegime(data.recommendedRegime)
+        && data.grossTotalIncome is number && data.grossTotalIncome >= 0 && data.grossTotalIncome <= 1000000000
+        && data.oldRegimeTax is number && data.oldRegimeTax >= 0 && data.oldRegimeTax <= 1000000000
+        && data.newRegimeTax is number && data.newRegimeTax >= 0 && data.newRegimeTax <= 1000000000
+        && data.taxSavings is number && data.taxSavings >= 0 && data.taxSavings <= 1000000000
+        && isValidTaxInput(data.input)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AdvisoryReport
+    function isValidAdvisoryReport(data) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 120
+        && data.financialYear is string && data.financialYear.size() >= 4 && data.financialYear.size() <= 20
+        && isValidRegime(data.recommendedRegime)
+        && data.totalEstimatedSaving is number && data.totalEstimatedSaving >= 0 && data.totalEstimatedSaving <= 1000000000
+        && data.recommendations is list
+        && data.recommendations.size() <= 10
+        && (data.recommendations.size() == 0 || data.recommendations[0] is map)
+        && data.evaluations is map
+        && data.evaluations.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // /users/{userId} — strictly owner-only private PII
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll(['uid', 'displayName', 'email', 'defaultAgeCategory', 'defaultCityType', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'displayName', 'email', 'defaultAgeCategory', 'defaultCityType', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'defaultAgeCategory', 'defaultCityType', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // /taxPlans/{planId} — owner-scoped saved tax computations
+    match /taxPlans/{planId} {
+      allow get: if isValidId(planId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(planId)
+        && incoming().keys().hasAll([
+          'ownerId',
+          'planName',
+          'financialYear',
+          'recommendedRegime',
+          'grossTotalIncome',
+          'oldRegimeTax',
+          'newRegimeTax',
+          'taxSavings',
+          'input',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId',
+          'planName',
+          'financialYear',
+          'recommendedRegime',
+          'grossTotalIncome',
+          'oldRegimeTax',
+          'newRegimeTax',
+          'taxSavings',
+          'input',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidTaxPlan(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(planId)
+        && existing().ownerId == request.auth.uid
+        && isValidTaxPlan(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'planName',
+          'financialYear',
+          'recommendedRegime',
+          'grossTotalIncome',
+          'oldRegimeTax',
+          'newRegimeTax',
+          'taxSavings',
+          'input',
+          'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(planId) && existing().ownerId == request.auth.uid;
+    }
+
+    // /advisoryReports/{reportId} — owner-scoped AI recommendation reports & evaluation votes
+    match /advisoryReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && incoming().keys().hasAll([
+          'ownerId',
+          'planName',
+          'financialYear',
+          'recommendedRegime',
+          'totalEstimatedSaving',
+          'recommendations',
+          'evaluations',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId',
+          'planName',
+          'financialYear',
+          'recommendedRegime',
+          'totalEstimatedSaving',
+          'recommendations',
+          'evaluations',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidAdvisoryReport(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(reportId)
+        && existing().ownerId == request.auth.uid
+        && isValidAdvisoryReport(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['evaluations', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'planName',
+            'recommendedRegime',
+            'totalEstimatedSaving',
+            'recommendations',
+            'evaluations',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(reportId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

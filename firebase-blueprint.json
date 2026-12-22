@@ -1,0 +1,176 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private taxpayer profile and default planning preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "defaultAgeCategory": {
+          "type": "string",
+          "enum": ["below_60", "senior_60_79", "super_senior_80_plus"]
+        },
+        "defaultCityType": {
+          "type": "string",
+          "enum": ["metro", "non_metro"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "defaultAgeCategory", "defaultCityType", "createdAt", "updatedAt"]
+    },
+    "TaxPlan": {
+      "title": "TaxPlan",
+      "description": "Saved FY 2025-26 Indian income tax computation scenario owned by a taxpayer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "financialYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "recommendedRegime": {
+          "type": "string",
+          "enum": ["new", "old"]
+        },
+        "grossTotalIncome": {
+          "type": "number"
+        },
+        "oldRegimeTax": {
+          "type": "number"
+        },
+        "newRegimeTax": {
+          "type": "number"
+        },
+        "taxSavings": {
+          "type": "number"
+        },
+        "input": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "planName",
+        "financialYear",
+        "recommendedRegime",
+        "grossTotalIncome",
+        "oldRegimeTax",
+        "newRegimeTax",
+        "taxSavings",
+        "input",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdvisoryReport": {
+      "title": "AdvisoryReport",
+      "description": "Saved AI tax-saving recommendations and user evaluation feedback for a tax plan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "financialYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "recommendedRegime": {
+          "type": "string",
+          "enum": ["new", "old"]
+        },
+        "totalEstimatedSaving": {
+          "type": "number"
+        },
+        "recommendations": {
+          "type": "array"
+        },
+        "evaluations": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "planName",
+        "financialYear",
+        "recommendedRegime",
+        "totalEstimatedSaving",
+        "recommendations",
+        "evaluations",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private taxpayer profile document containing PII restricted strictly to the owning user."
+    },
+    "/taxPlans/{planId}": {
+      "schema": { "$ref": "#/entities/TaxPlan" },
+      "description": "Owner-scoped saved FY 2025-26 tax computation scenarios."
+    },
+    "/advisoryReports/{reportId}": {
+      "schema": { "$ref": "#/entities/AdvisoryReport" },
+      "description": "Owner-scoped AI advisory recommendations and evaluation votes."
+    }
+  }
+}
